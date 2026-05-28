@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proton Saga CPD Redesign | HFE Prototype</title>
+<style>
+  :root {
+    --bg: #05070a; --panel: #0f172a; --screen: #000;
+    --amber: #f59e0b; --red: #dc2626; --green: #22c55e; --text: #e2e8f0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+  body { background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+
+  .dashboard {
+    width: 820px; max-width: calc(100vw - 40px); height: 360px; background: linear-gradient(180deg, #111827 0%, #070b13 100%);
+    border-radius: 28px; position: relative; padding: 24px;
+    display: flex; gap: 18px; border: 2px solid #1e293b; box-shadow: 0 20px 60px rgba(0,0,0,0.65);
+  }
+  .dashboard::before {
+    content: '';
+    position: absolute; inset: 0;
+    border-radius: 28px;
+    box-shadow: inset 0 2px 0 rgba(255,255,255,0.05), inset 0 -24px 40px rgba(255,255,255,0.02);
+    pointer-events: none;
+  }
+  .side { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .center { flex: 2; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+
+  .gauge { width: 120px; height: 120px; border-radius: 50%; border: 5px solid #334155; display: flex; align-items: center; justify-content: center; position: relative; }
+  .gauge::after { content: ''; position: absolute; width: 100%; height: 100%; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--amber); transform: rotate(-30deg); }
+  .gauge-val { font-size: 28px; font-weight: 700; }
+  .gauge-lbl { font-size: 11px; color: #64748b; margin-top: 4px; }
+
+  .screen {
+    width: 92%; height: 220px; background: linear-gradient(180deg, #05070b 0%, #08101e 90%);
+    border: 2px solid #334155; border-radius: 18px; position: relative; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: inset 0 0 24px rgba(255,255,255,0.03);
+  }
+  .status { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 11px; color: #64748b; }
+  .status span { display: block; width: 100%; }
+  .status span#state { color: #cbd5e1; font-weight: 700; }
+
+  .alert {
+    background: rgba(15, 23, 42, 0.96); border: 2px solid var(--amber); border-radius: 10px;
+    padding: 16px; text-align: center; width: 85%; transform: scale(0.9); opacity: 0;
+    transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); pointer-events: none;
+  }
+  .alert.active { transform: scale(1); opacity: 1; pointer-events: all; border-color: var(--red); }
+  
+  .icons { display: flex; justify-content: center; gap: 24px; margin: 10px 0; align-items: center; }
+  
+  /* Unified emoji/icon styling */
+  .icon-item {
+    width: 52px; height: 52px; display: flex; align-items: center; justify-content: center;
+    font-size: 36px; line-height: 1; background: rgba(255,255,255,0.04); border-radius: 12px;
+    transition: all 0.3s; filter: brightness(0.6);
+  }
+  .icon-item.glar {
+    filter: brightness(1.35) drop-shadow(0 0 16px var(--glow-color, rgba(255,170,0,0.95)));
+    animation: pulse-glow 1.2s infinite;
+    background: rgba(255, 170, 0, 0.16);
+    box-shadow: 0 0 18px var(--glow-color, rgba(255,170,0,0.35)), inset 0 0 16px rgba(255,255,255,0.12);
+    transform: scale(1.12);
+  }
+
+  .icon-item.glar.red {
+    background: rgba(255, 55, 55, 0.18);
+  }
+
+  .msg { font-size: 14px; font-weight: 600; color: #fbbf24; min-height: 20px; margin-bottom: 12px; }
+  
+  .verify-btn {
+    padding: 10px 22px; background: var(--red); color: #fff; border: none; border-radius: 8px;
+    font-weight: 700; cursor: pointer; font-size: 13px; display: none;
+  }
+  .verify-btn.show { display: inline-block; animation: slide-up 0.3s ease-out; }
+  .verify-btn:active { background: var(--green); }
+
+  .engine-btn {
+    margin-top: 12px; width: 72px; height: 72px; border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #475569, #1e293b);
+    border: 3px solid #64748b; color: #fff; font-weight: 700; cursor: pointer;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.5); transition: all 0.2s;
+  }
+  .engine-btn:active { transform: scale(0.96); }
+  .engine-btn.running { border-color: var(--green); box-shadow: 0 0 12px var(--green); }
+  .engine-btn::after { content: 'ENGINE'; position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); font-size: 10px; color: #64748b; }
+
+  @keyframes pulse-glow { 0%,100% { filter: brightness(1.2) drop-shadow(0 0 10px var(--glow-color, #ffaa00)); } 50% { filter: brightness(1.4) drop-shadow(0 0 22px var(--glow-color, #ffdd00)); } }
+  @keyframes slide-up { from { transform: translateY(12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  .footer { margin-top: 12px; font-size: 11px; color: #475569; text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="dashboard">
+  <div class="side">
+    <div class="gauge"><div class="gauge-val" id="rpm">0</div></div>
+    <div class="gauge-lbl">RPM ×1000</div>
+  </div>
+  
+  <div class="center">
+    <div class="status">
+      <span>PROTON SAGA | HFE-CPD v2.3</span>
+      <span id="state">ENGINE: OFF</span>
+    </div>
+    <div class="screen">
+      <div class="alert" id="alert-box">
+        <div class="icons">
+          <span class="icon-item" id="icon-baby">👶</span>
+          <span class="icon-item" id="icon-luggage">🧳</span>
+          <span class="icon-item" id="icon-laptop">💻</span>
+        </div>
+        <div class="msg" id="msg">Please check your surroundings</div>
+        <button class="verify-btn" id="verify" onclick="verify()">✅ VERIFY & STOP</button>
+      </div>
+    </div>
+    <button class="engine-btn" id="eng-btn" onclick="toggleEngine()">START</button>
+  </div>
+
+  <div class="side">
+    <div class="gauge"><div class="gauge-val" id="temp">24°</div></div>
+    <div class="gauge-lbl">CABIN TEMP</div>
+  </div>
+</div>
+
+<div class="footer">Enable audio | START → wait 3s → ENGINE OFF triggers CPD</div>
+
+<script>
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  let running = false, alertActive = false;
+  let audioPool = [], beepInt = null, voiceInt = null;
+  let cpDuration = 0, glareTicker = null;
+
+  function toggleEngine() {
+    if (!running) {
+      running = true;
+      document.getElementById('eng-btn').textContent = 'STOP';
+      document.getElementById('eng-btn').classList.add('running');
+      document.getElementById('state').textContent = 'ENGINE: RUNNING';
+      document.getElementById('rpm').textContent = '0.8';
+      startEngineAudio();
+    } else {
+      engineOff();
+    }
+  }
+
+  function engineOff() {
+    running = false;
+    document.getElementById('eng-btn').textContent = 'START';
+    document.getElementById('eng-btn').classList.remove('running');
+    document.getElementById('state').textContent = 'ENGINE: OFF | CPD ACTIVE';
+    document.getElementById('rpm').textContent = '0';
+    stopEngineAudio();
+    playShutdownAudio();
+    setTimeout(() => { if(!running) triggerCPD(); }, 1200);
+  }
+
+  function triggerCPD() {
+    alertActive = true;
+    cpDuration = 0;
+    document.getElementById('alert-box').classList.add('active');
+    document.querySelectorAll('.icon-item').forEach(i => i.classList.add('glar'));
+    document.getElementById('verify').classList.add('show');
+    startCPDLoop();
+    updateGlareIntensity();
+    glareTicker = setInterval(updateGlareIntensity, 1000);
+  }
+
+  function verify() {
+    alertActive = false;
+    clearInterval(beepInt); clearInterval(voiceInt); clearInterval(glareTicker); window.speechSynthesis.cancel();
+    document.getElementById('alert-box').classList.remove('active');
+    document.querySelectorAll('.icon-item').forEach(i => {
+      i.classList.remove('glar');
+      i.classList.remove('red');
+      i.style.animationDuration = '';
+      i.style.setProperty('--glow-color', '');
+    });
+    document.getElementById('verify').classList.remove('show');
+    document.getElementById('state').textContent = '✅ VERIFIED | SAFE';
+    document.getElementById('state').style.color = 'var(--green)';
+  }
+
+  function startCPDLoop() {
+    playBeep();
+    beepInt = setInterval(playBeep, 1500);
+    speak();
+    voiceInt = setInterval(() => { if(alertActive) speak(); }, 4000);
+  }
+
+  function playBeep() {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = 'square'; o.frequency.value = 2200;
+    g.gain.setValueAtTime(0.15, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+    o.start(); o.stop(ctx.currentTime + 0.2);
+  }
+
+  function speak() {
+    if('speechSynthesis' in window && alertActive) {
+      const u = new SpeechSynthesisUtterance("Please check your surroundings.");
+      u.rate = 0.9; window.speechSynthesis.speak(u);
+    }
+  }
+
+  function updateGlareIntensity() {
+    if (!alertActive) return;
+    cpDuration += 1;
+    const speed = Math.max(0.3, 1.2 - cpDuration * 0.12);
+    const redShift = Math.min(1, cpDuration / 6);
+    const r = 255;
+    const g = Math.round(170 - redShift * 120);
+    const b = Math.round(redShift * 50);
+    const glowColor = `rgba(${r},${g},${b},0.95)`;
+    document.querySelectorAll('.icon-item.glar').forEach(i => {
+      i.style.animationDuration = `${speed}s`;
+      i.style.setProperty('--glow-color', glowColor);
+      if (cpDuration >= 4) i.classList.add('red');
+    });
+  }
+
+  function startEngineAudio() {
+    stopEngineAudio();
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+    const lfo = ctx.createOscillator(), lfoG = ctx.createGain();
+    o1.type = 'sawtooth'; o1.frequency.value = 42;
+    o2.type = 'sine'; o2.frequency.value = 105;
+    lfo.frequency.value = 5; lfoG.gain.value = 3;
+    lfo.connect(lfoG); lfoG.connect(o1.frequency);
+    o1.connect(g); o2.connect(g); g.connect(ctx.destination);
+    g.gain.value = 0.07;
+    o1.start(); o2.start(); lfo.start();
+    audioPool = [o1, o2, lfo, g];
+  }
+  function stopEngineAudio() { audioPool.forEach(n => { try{n.stop();}catch(e){} }); audioPool = []; }
+  
+  function playShutdownAudio() {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(38, ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(8, ctx.currentTime + 0.7);
+    g.gain.setValueAtTime(0.09, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.7);
+    o.start(); o.stop(ctx.currentTime + 0.7);
+    setTimeout(() => {
+      const c = ctx.createOscillator(), cg = ctx.createGain();
+      c.connect(cg); cg.connect(ctx.destination);
+      c.frequency.value = 900; c.type = 'square';
+      cg.gain.setValueAtTime(0.15, ctx.currentTime);
+      cg.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.04);
+      c.start(); c.stop(ctx.currentTime + 0.04);
+    }, 500);
+  }
+</script>
+</body>
+</html>
